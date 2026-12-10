@@ -3,7 +3,7 @@ import base64
 import numpy as np
 import cv2
 from pathlib import Path
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, Query, UploadFile
 from fastapi.responses import JSONResponse
 from ultralytics import YOLO
 
@@ -12,7 +12,12 @@ app = FastAPI()
 MODEL_PATH = Path("/app/model/best_v2_s.pt")
 model = YOLO(str(MODEL_PATH))
 
-CLASS_NAMES = {0: "Fresh Orange", 1: "Rotten Orange"}
+# Подписи, которые YOLO рисует на кадре. Берутся из весов модели, поэтому для
+# русского интерфейса их нужно подменить на объекте результата перед plot().
+CLASS_NAMES = {
+    "en": {0: "Fresh Orange", 1: "Rotten Orange"},
+    "ru": {0: "Свежий", 1: "Гнилой"},
+}
 IMGSZ = 1024
 CONF = 0.20
 AUGMENT = False
@@ -29,8 +34,24 @@ def health():
     }
 
 
+def _plot(result, lang: str):
+    """Кадр с рамками. Кириллица требует TTF-шрифта, который Ultralytics тянет
+    при первом обращении; если это не удалось — молча падаем на английские
+    подписи, чтобы детекция не ломалась из-за оформления."""
+    names = CLASS_NAMES.get(lang)
+    if names:
+        original = result.names
+        try:
+            result.names = names
+            return result.plot()
+        except Exception as exc:  # noqa: BLE001 — оформление не должно ронять ответ
+            print(f"[detect] подписи '{lang}' не отрисовались ({exc}), беру английские", flush=True)
+            result.names = original
+    return result.plot()
+
+
 @app.post("/detect")
-async def detect(file: UploadFile = File(...)):
+async def detect(file: UploadFile = File(...), lang: str = Query("en")):
     contents = await file.read()
     nparr = np.frombuffer(contents, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
@@ -51,7 +72,7 @@ async def detect(file: UploadFile = File(...)):
     )
     result = results[0]
 
-    annotated = result.plot()
+    annotated = _plot(result, lang)
     _, buffer = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 90])
     img_b64 = base64.b64encode(buffer).decode()
 

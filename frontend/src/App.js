@@ -1,43 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './App.css';
+import { LangProvider, useLang } from './i18n';
+import LangSwitch from './components/LangSwitch';
 
 const API = process.env.REACT_APP_API_URL || '/oranges';
 
-const ML_DESCRIPTION = [
-  {
-    title: 'Датасет',
-    text: 'За основу взят публичный датасет с Roboflow, содержащий фотографии апельсинов с разметкой bounding box для двух классов: Fresh Orange и Rotten Orange. Датасет был доразмечен вручную: добавлены bounding boxes для изображений с несколькими апельсинами, где разметка отсутствовала или была некорректной. Полигональная разметка (AI-assisted аннотации) конвертирована в формат bbox. Итоговый датасет: 2695 train / 771 valid / 385 test изображений в формате YOLOv8.'
-  },
-  {
-    title: 'Модель',
-    text: 'На первом этапе была обучена модель YOLOv8n (nano) — самая лёгкая версия архитектуры, которая показала mAP50 = 0.911 на тестовой выборке. Для улучшения качества была обучена модель YOLOv8s (small) — одноэтапный детектор объектов на основе свёрточной нейронной сети с большим количеством параметров. Обе модели инициализированы предобученными весами на датасете COCO (transfer learning). Параметры финальной модели: 11 млн весов, 28.4 GFLOPs.'
-  },
-  {
-    title: 'Обучение',
-    text: 'Платформа: Kaggle Notebooks, GPU Tesla T4. Фреймворк: Ultralytics 8.4.51, PyTorch 2.10. Параметры обучения: epochs=50, imgsz=640, batch=16, optimizer=auto, patience=10. Финальная модель обучалась все 50 эпох.'
-  },
-  {
-    title: 'Результаты на тестовой выборке (YOLOv8s)',
-    text: (
-      <>
-        mAP50: <b>0.983</b><br />
-        mAP50-95: <b>0.965</b><br />
-        Precision: <b>0.980</b><br />
-        Recall: <b>0.981</b>
-      </>
-    )
-  },
-  {
-    title: 'Инференс',
-    text: 'Модель принимает изображения любого размера и формата. Перед обработкой изображение масштабируется до внутреннего разрешения модели с сохранением пропорций. При необходимости imgsz можно увеличить для лучшего распознавания мелких объектов на крупных фотографиях. Модель возвращает bounding boxes с классом и confidence для каждого найденного апельсина, а также подсчитывает процент испорченных плодов в партии.'
-  },
-  {
-    title: 'Деплой',
-    text: 'Модель упакована в Docker-контейнер с FastAPI-сервисом инференса. Рядом развёрнут Node.js бэкенд на Express, который раздаёт галерею тестовых фото и проксирует запросы к инференсу. Фронтенд на React загружает фото и показывает результат со статистикой по партии.'
-  }
-];
-
-export default function App() {
+function AppInner() {
+  const { t, lang } = useLang();
   const [gallery, setGallery] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [filePreview, setFilePreview] = useState(null);
@@ -110,7 +79,7 @@ export default function App() {
         }
       }, 50);
     } catch {
-      setError('Нет доступа к камере');
+      setError(t('cameraError'));
     }
   };
 
@@ -139,7 +108,7 @@ export default function App() {
     try {
       const formData = new FormData();
       formData.append('image', file);
-      const response = await fetch(`${API}/api/detect`, { method: 'POST', body: formData });
+      const response = await fetch(`${API}/api/detect?lang=${lang}`, { method: 'POST', body: formData });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
       setResult(await response.json());
     } catch (err) {
@@ -155,7 +124,9 @@ export default function App() {
     setError(null);
     setFilePreview(URL.createObjectURL(file));
     detectWithFile(file);
-  }, []);
+    // lang в зависимостях: иначе колбэк держит detectWithFile первого рендера
+    // и после смены языка подписи на кадре приходили бы на старом.
+  }, [lang]);
 
   const handleFileChange = (e) => {
     const file = e.target.files[0];
@@ -177,7 +148,7 @@ export default function App() {
     setFilePreview(null);
     stopCamera();
     try {
-      const response = await fetch(`${API}/api/detect-gallery/${encodeURIComponent(filename)}`, { method: 'POST' });
+      const response = await fetch(`${API}/api/detect-gallery/${encodeURIComponent(filename)}?lang=${lang}`, { method: 'POST' });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`);
       setResult(await response.json());
     } catch (err) {
@@ -197,19 +168,20 @@ export default function App() {
 
   return (
     <div className="app">
+      <LangSwitch style={{ position: 'fixed', top: '4.25rem', right: '1.25rem', zIndex: 50 }} />
       <button className="info-btn" onClick={() => setShowModal(true)}>
-        Как модель создавалась?
+        {t('infoBtn')}
       </button>
 
       {showModal && (
         <div className="modal-overlay" onClick={() => setShowModal(false)}>
           <div className="modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Как создавалась модель</h2>
+              <h2>{t('modalTitle')}</h2>
               <button className="modal-close" onClick={() => setShowModal(false)}>✕</button>
             </div>
             <div className="modal-body">
-              {ML_DESCRIPTION.map((section, i) => (
+              {t('description').map((section, i) => (
                 <div key={i} className="modal-section">
                   <div className="modal-section-number">{i + 1}</div>
                   <div className="modal-section-content">
@@ -226,8 +198,8 @@ export default function App() {
       <header className="header">
         <span className="header-emoji">🍊</span>
         <div>
-          <h1>Детектор свежести апельсинов</h1>
-          <p>Определение свежести апельсинов с помощью YOLOv8</p>
+          <h1>{t('title')}</h1>
+          <p>{t('subtitle')}</p>
         </div>
       </header>
 
@@ -236,15 +208,15 @@ export default function App() {
 
           {/* Upload card */}
           <section className="card upload-card">
-            <h2>Загрузить изображение</h2>
+            <h2>{t('uploadTitle')}</h2>
 
             {/* Camera view */}
             {cameraActive && (
               <div className="camera-wrap">
                 <video ref={videoRef} className="camera-video" autoPlay playsInline muted />
                 <div className="camera-controls">
-                  <button className="cam-btn capture-btn" onClick={capturePhoto}>📸 Снять</button>
-                  <button className="cam-btn cancel-btn" onClick={stopCamera}>✕ Отмена</button>
+                  <button className="cam-btn capture-btn" onClick={capturePhoto}>{t('capture')}</button>
+                  <button className="cam-btn cancel-btn" onClick={stopCamera}>{t('cancel')}</button>
                 </div>
               </div>
             )}
@@ -252,8 +224,8 @@ export default function App() {
             {/* Preview */}
             {!cameraActive && filePreview && (
               <div className="preview-wrap">
-                <img className="upload-preview" src={filePreview} alt="preview" />
-                <button className="reset-btn" onClick={resetUpload} title="Удалить">✕</button>
+                <img className="upload-preview" src={filePreview} alt={t('previewAlt')} />
+                <button className="reset-btn" onClick={resetUpload} title={t('remove')}>✕</button>
               </div>
             )}
 
@@ -267,15 +239,15 @@ export default function App() {
               >
                 <input type="file" accept="image/*" onChange={handleFileChange} style={{ display: 'none' }} />
                 <span className="upload-icon">📁</span>
-                <p>Перетащите или нажмите для выбора</p>
-                <p className="upload-hint">JPG, PNG, WebP · до 20 МБ</p>
+                <p>{t('dropHere')}</p>
+                <p className="upload-hint">{t('dropHint')}</p>
               </label>
             )}
 
             {/* Action buttons */}
             <div className="upload-actions">
               {loading && !loadingFilename && (
-                <div className="detecting-indicator"><span className="spinner" /> Анализ...</div>
+                <div className="detecting-indicator"><span className="spinner" /> {t('analyzing')}</div>
               )}
             </div>
 
@@ -284,9 +256,9 @@ export default function App() {
 
           {/* Gallery card */}
           <section className="card gallery-card">
-            <h2>Галерея тестовых изображений</h2>
+            <h2>{t('galleryTitle')}</h2>
             {gallery.length === 0 ? (
-              <p className="muted">Загрузка...</p>
+              <p className="muted">{t('galleryLoading')}</p>
             ) : (
               <div className="gallery">
                 {gallery.map(filename => (
@@ -313,7 +285,7 @@ export default function App() {
         {/* Results — inline (desktop only) */}
         {result && !isMobile && (
           <section className="card results-card">
-            <h2>Результаты детекции</h2>
+            <h2>{t('resultsTitle')}</h2>
             <ResultBody result={result} />
           </section>
         )}
@@ -324,7 +296,7 @@ export default function App() {
         <div className="modal-overlay" onClick={() => setResultModalOpen(false)}>
           <div className="modal results-modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Результаты детекции</h2>
+              <h2>{t('resultsTitle')}</h2>
               <button className="modal-close" onClick={() => setResultModalOpen(false)}>✕</button>
             </div>
             <div className="modal-body">
@@ -341,18 +313,27 @@ export default function App() {
 }
 
 function ResultBody({ result }) {
+  const { t } = useLang();
   return (
     <div className="results-layout">
       <div className="result-img-wrap">
-        <img src={`data:image/jpeg;base64,${result.annotated_image}`} alt="Результат" className="result-img" />
+        <img src={`data:image/jpeg;base64,${result.annotated_image}`} alt={t('resultAlt')} className="result-img" />
       </div>
       <div className="stats">
-        <StatCard label="Всего апельсинов" value={result.stats.total} color="white" icon="🍊" />
-        <StatCard label="Свежих" value={result.stats.fresh} color="green" icon="✅" />
-        <StatCard label="Испорченных" value={result.stats.rotten} color="red" icon="❌" />
-        <StatCard label="Процент брака" value={`${result.stats.rotten_percent}%`} color="yellow" icon="📊" />
+        <StatCard label={t('statTotal')} value={result.stats.total} color="white" icon="🍊" />
+        <StatCard label={t('statFresh')} value={result.stats.fresh} color="green" icon="✅" />
+        <StatCard label={t('statRotten')} value={result.stats.rotten} color="red" icon="❌" />
+        <StatCard label={t('statRottenPct')} value={`${result.stats.rotten_percent}%`} color="yellow" icon="📊" />
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <LangProvider>
+      <AppInner />
+    </LangProvider>
   );
 }
 

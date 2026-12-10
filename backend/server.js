@@ -9,6 +9,11 @@ const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 3002;
 const INFERENCE_URL = process.env.INFERENCE_URL || 'http://oranges-inference:8001';
+
+// Язык подписей на кадре: приходит из фронтенда, в инференс уходит как ?lang=
+function langOf(req) {
+  return req.query.lang === 'ru' ? 'ru' : 'en';
+}
 const GALLERY_DIR = process.env.GALLERY_DIR || '/app/photos_from_google';
 
 const IMAGE_EXTS = /\.(jpg|jpeg|png|webp)$/i;
@@ -54,7 +59,7 @@ app.post('/api/detect', upload.single('image'), async (req, res) => {
       filename: req.file.originalname,
       contentType: req.file.mimetype,
     });
-    const response = await axios.post(`${INFERENCE_URL}/detect`, form, {
+    const response = await axios.post(`${INFERENCE_URL}/detect?lang=${langOf(req)}`, form, {
       headers: form.getHeaders(),
       timeout: 120000,
     });
@@ -74,7 +79,7 @@ app.post('/api/detect-gallery/:filename', async (req, res) => {
   try {
     const form = new FormData();
     form.append('file', fs.createReadStream(filepath), { filename });
-    const response = await axios.post(`${INFERENCE_URL}/detect`, form, {
+    const response = await axios.post(`${INFERENCE_URL}/detect?lang=${langOf(req)}`, form, {
       headers: form.getHeaders(),
       timeout: 120000,
     });
